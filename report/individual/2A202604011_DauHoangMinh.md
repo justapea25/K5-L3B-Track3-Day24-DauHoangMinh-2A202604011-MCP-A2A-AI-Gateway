@@ -196,8 +196,8 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 AI đã dùng (công cụ, cho phần nào), tài liệu đã đọc, người đã trao đổi:
 
 - **AI**: Claude Code (Claude Opus 5.5) để cài môi trường, viết script khám phá dữ liệu qua MCP,
-  viết `solve_case` trong `src/student_agent/workflow.py`, chạy thí nghiệm và soạn bản nháp
-  `ARCHITECTURE.md` cùng báo cáo này. Mình đã đọc lại code và số liệu, và chịu trách nhiệm giải
+  viết `solve_case` trong `src/student_agent/workflow.py`, chạy thí nghiệm, soạn bản nháp
+  `ARCHITECTURE.md` cùng báo cáo này, và viết code, test, ảnh chụp cho hai bài bonus trong `advanced/`. Mình đã đọc lại code và số liệu, và chịu trách nhiệm giải
   thích từng dòng.
 - **Tài liệu**: README, `docs/GUIDE.md`, `docs/mock-server.md`, `docs/resilience.md`,
   `contracts/schemas/l3a-output-v2.schema.json`, `contracts/scoring/scoring-policy-v2.json`, mã
@@ -206,4 +206,50 @@ AI đã dùng (công cụ, cho phần nào), tài liệu đã đọc, người �
 
 ## 6. Bonus (nếu làm)
 
-Không làm bonus.
+Làm cả hai bài, code trong `advanced/` (hướng dẫn chạy: [advanced/README.md](../../advanced/README.md)).
+Test: `pytest -q advanced` cho **21 passed** (15 test MCP Apps, 6 test AG-UI). Không sửa
+`src/student_agent/`.
+
+### 6.1 MCP Apps: `advanced/case_review/`
+
+- Server `case-review`: `review_case` gắn `ui://case-review/review.html`
+  (`text/html;profile=mcp-app`), `flag_case` chỉ cho app (`visibility=["app"]`), `list_cases`,
+  `list_flagged`. Chỉ đọc `outputs/` và `traces/`, ghi `review/flags.jsonl`.
+- Test bằng client in-process `mcp.Client`, đủ các tiêu chí: tool có `_meta.ui`, resource đúng MIME,
+  phát hiện ref không có `tool_result_consumed`, chặn `../secrets`, `flag_case` gọi 2 lần chỉ tạo 1 dòng.
+- Demo trên host tối giản (`dev_host.py`, iframe sandbox, JSON-RPC qua `postMessage`): duyệt 3 case
+  007, 021, 040 và đánh dấu 040 là `MISSING_DATA_CONFLICT` (đúng điểm không chắc ở mục 3.3). Gọi lần
+  thứ hai trả `created: false`; model gọi `flag_case` bị host chặn (403).
+
+![MCP Apps · L3A_MOCK_021](../../advanced/docs/mcp-apps-021.png)
+![MCP Apps · L3A_MOCK_040 đã flag](../../advanced/docs/mcp-apps-040.png)
+
+### 6.2 AG-UI: `advanced/agui_app/`
+
+- `POST /agent` nhận `RunAgentInput`, trả SSE. `ObservingGateway` và `ObservingTrace` bọc gateway và
+  trace mà không sửa `solve_case`. Trace demo ghi riêng vào `traces/agui-trace.jsonl`.
+- Một lần điều tra `L3A_MOCK_021` (đo bằng `curl` trên SSE, server `--fault-rate 0.05`; số event không phụ thuộc retry): 64 event, 13 loại. Gồm 5 cặp
+  STEP_STARTED/FINISHED, 5 bộ TOOL_CALL_START/ARGS/END/RESULT, 1 STATE_SNAPSHOT, 26 STATE_DELTA và
+  1 tin nhắn (START, 3 CONTENT, END).
+- Test: đúng thứ tự event; snapshot cộng các delta cho `status="done"` và timeline có đủ 5 event bắt
+  buộc; câu hỏi tiếp theo cùng `threadId` được trả lời từ output mà không gọi thêm MCP (số lời gọi
+  source không đổi); solver ném `NotImplementedError` hoặc `RuntimeError` thì kết thúc bằng `RUN_ERROR`.
+- Demo với `--fault-rate 0.05`: `get_shipment` của `L3A_MOCK_021` lỗi 503 một lần, UI hiện
+  "lần thử 2", case vẫn hoàn tất với cùng kết luận như lần `final` (late_delivery_logistics,
+  14,10 BRL).
+
+![AG-UI · retry và chat](../../advanced/docs/agui-done-retry-chat.png)
+
+Trả lời ngắn các câu hỏi thảo luận:
+
+- **Tách server duyệt khỏi Evidence Gateway**: server duyệt chỉ đọc kết quả, không cấp
+  `evidence_ref`. Nếu gộp, mỗi lần duyệt sẽ sinh audit mới và trộn quyền người vận hành với quyền
+  lấy dữ liệu khách hàng.
+- **Khi nào cần người duyệt trước khi hoàn tiền**: khi confidence < 0,9, khi có `data_conflicts`,
+  hoặc khi số tiền hoàn lớn. Ví dụ case 010 hoàn 1 528,99 BRL.
+- **Không đi qua `postMessage`, `TOOL_CALL_RESULT`**: `.env`, key, prompt, dữ liệu thô của khách
+  hàng. Chỉ gửi tóm tắt `evidence_ref` / `domain` / `found`; người cần chi tiết thì tra audit.
+- **Snapshot hay delta**: gửi `STATE_SNAPSHOT` khi bắt đầu một lần điều tra mới hoặc khi client
+  kết nối lại; các thay đổi nhỏ trong lúc chạy dùng delta.
+- **Đóng tab giữa chừng**: `finally` trong generator huỷ task điều tra, nên không còn tool call
+  chạy ngầm.

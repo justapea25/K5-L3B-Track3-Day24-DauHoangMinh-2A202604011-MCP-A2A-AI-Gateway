@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Day 24 · MCP Apps dev host</title>
+<style>
+  body { margin:0; font:14px/1.4 system-ui,-apple-system,sans-serif; background:#f2f4f7; color:#1d2433; }
+  header { background:#1a3355; color:#fff; padding:10px 16px; display:flex; gap:12px; align-items:center; }
+  header b { font-weight:650; }
+  select, button { font:inherit; padding:4px 8px; border-radius:6px; border:0; }
+  main { padding:16px; max-width:1000px; margin:0 auto; }
+  .bubble { background:#fff; border-radius:10px; padding:10px 12px; margin-bottom:10px; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .meta { color:#667085; font-size:12px; }
+  iframe { width:100%; border:1px solid #e4e7ec; border-radius:10px; background:#fff; height:400px; }
+  #log { font:11px ui-monospace,Menlo,monospace; color:#667085; white-space:pre-wrap; max-height:120px; overflow:auto; }
+</style>
+</head>
+<body>
+<header><b>MCP Apps dev host</b><span>server: case-review</span>
+  <label>case <select id="caseSel"></select></label><button id="openBtn" type="button">review_case</button></header>
+<main>
+  <div class="bubble"><div class="meta">assistant → tool call</div><div id="callText"></div></div>
+  <iframe id="view" sandbox="allow-scripts" title="case-review UI"></iframe>
+  <div class="bubble"><div class="meta">host log (JSON-RPC qua postMessage)</div><div id="log"></div></div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const iframe = document.getElementById("view");
+  const logBox = document.getElementById("log");
+  const log = (s) => { logBox.textContent += s + "\n"; logBox.scrollTop = logBox.scrollHeight; };
+  let viewReady = false, pendingCase = null;
+
+  async function callTool(name, args, caller) {
+    const r = await fetch("/api/tools/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, arguments: args, caller }) });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.statusText);
+    return body;
+  }
+  const toView = (msg) => iframe.contentWindow.postMessage(msg, "*");
+
+  async function openCase(caseId) {
+    document.getElementById("callText").textContent = "review_case({\"case_id\": \"" + caseId + "\"})";
+    if (!viewReady) { pendingCase = caseId; return; }
+    toView({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { case_id: caseId } } });
+    log("→ view ui/notifications/tool-input " + caseId);
+    const result = await callTool("review_case", { case_id: caseId }, "model");
+    toView({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: result });
+    log("→ view ui/notifications/tool-result (" + ((result.structuredContent || {}).timeline || []).length + " trace events)");
+  }
+
+  window.addEventListener("message", async (event) => {
+    if (event.source !== iframe.contentWindow) return;
+    const msg = event.data || {};
+    if (msg.jsonrpc !== "2.0") return;
+    log("← view " + (msg.method || "response") + (msg.id !== undefined ? " #" + msg.id : ""));
+    if (msg.method === "ui/initialize") {
+      toView({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: msg.params.protocolVersion, hostInfo: { name: "day24-dev-host", version: "1.0.0" }, hostCapabilities: { serverTools: {} }, hostContext: { theme: "light", displayMode: "inline" } } });
+    } else if (msg.method === "ui/notifications/initialized") {
+      viewReady = true;
+      if (pendingCase) { const c = pendingCase; pendingCase = null; openCase(c); }
+    } else if (msg.method === "ui/notifications/size-changed") {
+      iframe.style.height = Math.min(Math.max(msg.params.height + 4, 200), 4000) + "px";
+    } else if (msg.method === "tools/call") {
+      try {
+        const result = await callTool(msg.params.name, msg.params.arguments, "app");
+        toView({ jsonrpc: "2.0", id: msg.id, result });
+      } catch (err) {
+        toView({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: err.message } });
+      }
+    }
+  });
+
+  async function boot() {
+    const res = await (await fetch("/api/resource")).json();
+    log("resources/read " + res.uri + " (" + res.mimeType + ")");
+    iframe.srcdoc = res.text;
+    const cases = (await callTool("list_cases", {}, "model")).structuredContent.result || [];
+    const sel = document.getElementById("caseSel");
+    for (const c of cases) { const o = document.createElement("option"); o.value = c.case_id; o.textContent = c.case_id + " · " + c.primary_issue; sel.appendChild(o); }
+    const want = new URLSearchParams(location.search).get("case");
+    if (want) sel.value = want;
+    document.getElementById("openBtn").addEventListener("click", () => openCase(sel.value));
+    openCase(sel.value);
+  }
+  boot().catch((e) => log("error: " + e.message));
+})();
+</script>
+</body>
+</html>
