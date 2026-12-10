@@ -40,8 +40,37 @@ Server chỉ **đọc** `outputs/` và `traces/trace.jsonl`; ghi duy nhất `rev
   `tools/call flag_case` → `ui/notifications/size-changed`. Chỉ nhận message có
   `event.source === window.parent`; render bằng `textContent`, không `innerHTML`, không CDN.
 
-Chạy demo (host tối giản trong repo; iframe `sandbox="allow-scripts"`, host chặn model gọi
-tool chỉ dành cho app):
+### Demo trên host chính thức `examples/basic-host` (ext-apps)
+
+```sh
+# terminal 1: server case-review qua streamable HTTP, cho phép origin của basic-host
+cd advanced
+python -m case_review.server --root .. --port 3001 \
+  --cors-origin http://localhost:8080 --cors-origin http://127.0.0.1:8080
+
+# terminal 2: basic-host (https://github.com/modelcontextprotocol/ext-apps, commit 87bcdc8)
+git clone --depth 1 https://github.com/modelcontextprotocol/ext-apps.git
+cd ext-apps/examples/basic-host && npm install
+npx tsc --noEmit && npx cross-env INPUT=index.html vite build && npx cross-env INPUT=sandbox.html vite build
+SERVERS='["http://localhost:3001/mcp"]' npx tsx serve.ts      # (npm run start nếu có bun)
+# mở http://localhost:8080 → Server: case-review, Tool: review_case, Input: {"case_id": "L3A_MOCK_021"}
+```
+
+`basic-host` render UI theo mô hình hai iframe (host :8080 → sandbox proxy :8081 → `srcdoc`), nói
+chuyện với view qua `AppBridge` / `PostMessageTransport`. Ảnh demo (duyệt 3 case, đánh dấu 1 case
+bằng nút **Flag case** trong UI; bấm lần hai vẫn chỉ 1 dòng trong `review/flags.jsonl`):
+
+| Case | Ảnh trên `basic-host` |
+| --- | --- |
+| `L3A_MOCK_007` insufficient_evidence | [docs/basic-host-007.png](docs/basic-host-007.png) |
+| `L3A_MOCK_021` có `data_conflicts` | [docs/basic-host-021.png](docs/basic-host-021.png) |
+| `L3A_MOCK_040` bấm Flag `MISSING_DATA_CONFLICT` | [docs/basic-host-040-flag.png](docs/basic-host-040-flag.png) |
+| `L3A_MOCK_040` bấm lại: "Đã đánh dấu từ trước (idempotent)" | [docs/basic-host-040-idempotent.png](docs/basic-host-040-idempotent.png) |
+
+### Host tối giản trong repo (không cần Node)
+
+`dev_host.py` là host nhỏ viết bằng Starlette, dùng để thử nhanh: iframe `sandbox="allow-scripts"`,
+và host chặn model gọi tool chỉ dành cho app (trả 403).
 
 ```sh
 cd advanced
@@ -49,16 +78,8 @@ python -m case_review.dev_host --root .. --port 8766
 # mở http://127.0.0.1:8766/?case=L3A_MOCK_021
 ```
 
-Cho host MCP Apps thật (ví dụ `examples/basic-host` của ext-apps), chạy server qua streamable HTTP:
-`python -m case_review.server --root .. --port 8765` rồi trỏ host tới `http://127.0.0.1:8765/mcp`.
-
-Ảnh demo (duyệt 3 case, đánh dấu 1 case):
-
-| Case | Ảnh |
-| --- | --- |
-| `L3A_MOCK_007` insufficient_evidence | [docs/mcp-apps-007.png](docs/mcp-apps-007.png) |
-| `L3A_MOCK_021` có `data_conflicts` | [docs/mcp-apps-021.png](docs/mcp-apps-021.png) |
-| `L3A_MOCK_040` đã đánh dấu `MISSING_DATA_CONFLICT` | [docs/mcp-apps-040.png](docs/mcp-apps-040.png) |
+Ảnh trên host tối giản: [mcp-apps-007](docs/mcp-apps-007.png),
+[mcp-apps-021](docs/mcp-apps-021.png), [mcp-apps-040](docs/mcp-apps-040.png).
 
 ## Bài 2 · AG-UI: timeline điều tra + chat
 

@@ -208,12 +208,26 @@ def build_server(root: Path) -> MCPServer:
 
 
 def main() -> None:
+    """Streamable HTTP ở http://127.0.0.1:<port>/mcp.
+
+    `--cors-origin` cho phép host chạy trong trình duyệt (ví dụ ext-apps `basic-host` ở
+    http://localhost:8080) gọi thẳng server; chỉ mở cho đúng origin được liệt kê.
+    """
+    import uvicorn
+    from starlette.middleware.cors import CORSMiddleware
+
     parser = argparse.ArgumentParser(description="case-review MCP Apps server")
     parser.add_argument("--root", default=".", help="repo root containing outputs/ and traces/")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--cors-origin", action="append", default=[],
+                        help="browser origin allowed to call the server (repeatable)")
     args = parser.parse_args()
-    server = build_server(Path(args.root))
-    server.run(transport="streamable-http", host="127.0.0.1", port=args.port)
+    app = build_server(Path(args.root)).streamable_http_app(host="127.0.0.1")
+    if args.cors_origin:
+        app = CORSMiddleware(app, allow_origins=args.cors_origin, allow_methods=["*"],
+                             allow_headers=["*"],
+                             expose_headers=["mcp-session-id", "mcp-protocol-version"])
+    uvicorn.run(app, host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":

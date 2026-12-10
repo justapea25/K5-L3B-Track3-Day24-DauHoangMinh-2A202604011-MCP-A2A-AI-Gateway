@@ -217,12 +217,16 @@ Test: `pytest -q advanced` cho **21 passed** (15 test MCP Apps, 6 test AG-UI). K
   `list_flagged`. Chỉ đọc `outputs/` và `traces/`, ghi `review/flags.jsonl`.
 - Test bằng client in-process `mcp.Client`, đủ các tiêu chí: tool có `_meta.ui`, resource đúng MIME,
   phát hiện ref không có `tool_result_consumed`, chặn `../secrets`, `flag_case` gọi 2 lần chỉ tạo 1 dòng.
-- Demo trên host tối giản (`dev_host.py`, iframe sandbox, JSON-RPC qua `postMessage`): duyệt 3 case
-  007, 021, 040 và đánh dấu 040 là `MISSING_DATA_CONFLICT` (đúng điểm không chắc ở mục 3.3). Gọi lần
-  thứ hai trả `created: false`; model gọi `flag_case` bị host chặn (403).
+- Demo trên **host chính thức `examples/basic-host` của ext-apps** (commit `87bcdc8`; host ở :8080,
+  sandbox proxy ở :8081, view nằm trong `srcdoc`): server chạy qua streamable HTTP ở `:3001/mcp`.
+  Đã duyệt 3 case 007, 021, 040 và bấm **Flag case** trong UI để đánh dấu 040 là
+  `MISSING_DATA_CONFLICT` (đúng điểm không chắc ở mục 3.3). Bấm lần thứ hai thì UI báo
+  "Đã đánh dấu từ trước (idempotent)", và `review/flags.jsonl` vẫn chỉ có 1 dòng.
+- Ngoài ra có host tối giản `dev_host.py` (Python) để thử nhanh; host này chặn model gọi
+  `flag_case` (403).
 
-![MCP Apps · L3A_MOCK_021](../../advanced/docs/mcp-apps-021.png)
-![MCP Apps · L3A_MOCK_040 đã flag](../../advanced/docs/mcp-apps-040.png)
+![basic-host · L3A_MOCK_021](../../advanced/docs/basic-host-021.png)
+![basic-host · L3A_MOCK_040 flag idempotent](../../advanced/docs/basic-host-040-idempotent.png)
 
 ### 6.2 AG-UI: `advanced/agui_app/`
 
